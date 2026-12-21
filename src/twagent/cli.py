@@ -983,9 +983,7 @@ _STUB_CONFIG = """\
 # Single source of truth for instructions, skills, subagents, prompts, and MCP
 # servers across every AI-coding agent on this machine.
 #
-# Reference: ~/dev/s/private/twagent/specs/001-twagent-unified-config/
-# Schema:    contracts/config-schema.md
-# Data model: data-model.md
+# Reference: https://github.com/sysid/twagent/blob/main/docs/reference/config.md
 
 # Schema migration knob. v4 moved MCP secret resolution to agent runtime.
 # Bump only when you upgrade twagent.
@@ -1069,7 +1067,7 @@ source      = "~/.config/twagent/templates/AGENT.md.j2"
 description = "Default instructions template (Jinja2)"
 
 [skills.bkmr-memory]
-source      = "~/dev/s/private/skills/bkmr-memory"
+source      = "~/dev/skills/bkmr-memory"
 description = "Persistent memory via the bkmr CLI"
 
 # Skills are directories, so their name needs no extension. Subagents and
@@ -1077,10 +1075,10 @@ description = "Persistent memory via the bkmr CLI"
 # the extension the agent globs for (`.md`), quoted because of the dot.
 
 # [subagents."code-reviewer.md"]
-# source = "~/dev/s/private/agents/code-reviewer.md"
+# source = "~/dev/agents/code-reviewer.md"
 
 # [prompts."adr.md"]
-# source = "~/dev/s/private/prompts/adr.md"
+# source = "~/dev/prompts/adr.md"
 
 
 # ─── MCP servers (canonical, agent-agnostic) ───────────────────────────

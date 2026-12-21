@@ -53,7 +53,7 @@ def standard_world(tmp_path, monkeypatch):
 schema_version = 3
 [common]
 [common.vars]
-user_name = "Tom"
+user_name = "Alice"
 [agents.c]
 capabilities = ["skills", "mcp"]
 mcp_format = "claude-code"

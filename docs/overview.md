@@ -37,7 +37,7 @@ and materialises it onto disk in whatever shape each AI coding agent expects:
   profiles — depth-first, parent-first, first-occurrence wins on duplicates.
 - **Plugins** are downloaded Claude Code plugins. Register one with
   `[plugins.<name>] source = "..."`, reference it atomically from a profile
-  (`plugins = ["bmw-common"]`), and twagent expands its skills/agents/prompts/
+  (`plugins = ["acme-common"]`), and twagent expands its skills/agents/prompts/
   MCP-servers into ordinary artifacts and fans them out to *every* agent.
   twagent points at the unpacked dir (it never fetches), and deliberately does
   not defer to Claude's native `/plugin` manager — the bundle is materialised
@@ -69,7 +69,7 @@ global_profile = "tw-claude"      # Claude gets everything
 global_profile = "tw-copilot"     # Copilot gets the same, minus writing tools
 
 [agents.pi]
-global_profile = "tw-pi"          # Pi gets a lighter set (no BMW skills)
+global_profile = "tw-pi"          # Pi gets a lighter set (no work skills)
 ```
 
 If an agent has **no** `global_profile`, `apply --global` skips it entirely.

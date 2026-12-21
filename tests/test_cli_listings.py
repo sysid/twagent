@@ -15,7 +15,7 @@ def listings_config(tmp_path):
     config_text = """\
 schema_version = 3
 [common.vars]
-user_name = "tom"
+user_name = "alice"
 [agents.claude-code]
 capabilities = ["instructions", "skills", "mcp"]
 mcp_format = "claude-code"
@@ -115,7 +115,7 @@ def artefacts_config(tmp_path):
     config_text = f"""\
 schema_version = 3
 [common.vars]
-user_name = "tom"
+user_name = "alice"
 
 [agents.claude-code]
 capabilities = ["instructions", "skills", "subagents", "prompts", "mcp"]

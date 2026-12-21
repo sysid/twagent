@@ -465,7 +465,7 @@ class TestWriteConfigToml:
     def test_preserves_foreign_tables_and_comments(self, tmp_path):
         output = tmp_path / "config.toml"
         output.write_text(
-            "# hand-written by Tom\n"
+            "# hand-written by Alice\n"
             '[projects."/p"]\n'
             'trust_level = "trusted"\n'
             "\n"
@@ -479,7 +479,7 @@ class TestWriteConfigToml:
             {"mcp_servers": {"github": {"command": "npx"}}}, output, serializer="toml"
         )
         text = output.read_text()
-        assert "# hand-written by Tom" in text
+        assert "# hand-written by Alice" in text
         parsed = tomllib.loads(text)
         assert parsed["projects"]["/p"]["trust_level"] == "trusted"
         assert parsed["tui"]["model_availability_nux"]["gpt-5.6-sol"] == 1

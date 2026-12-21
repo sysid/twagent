@@ -452,7 +452,7 @@ def test_codex_mcp_masks_interpolated_headers_and_preserves_foreign_tables(
     mcp_file = tmp_path / "home" / "codex" / "config.toml"
     mcp_file.parent.mkdir(parents=True)
     mcp_file.write_text(
-        '# hand-written by Tom\n[projects."/p"]\ntrust_level = "trusted"\n\n'
+        '# hand-written by Alice\n[projects."/p"]\ntrust_level = "trusted"\n\n'
         '[mcp_servers.docs]\nurl = "https://example.com/mcp"\n\n'
         '[mcp_servers.docs.http_headers]\nAuthorization = "real_secret_value"\n'
     )
@@ -485,7 +485,7 @@ Authorization = "${{TOKEN}}"
     content = tomllib.loads(section.content)
     assert content["mcp_servers"]["docs"]["http_headers"]["Authorization"] == "***"
     assert content["projects"]["/p"]["trust_level"] == "trusted"
-    assert "# hand-written by Tom" in section.content
+    assert "# hand-written by Alice" in section.content
 
 
 def test_mcp_section_absent_file_has_no_content(tmp_path):

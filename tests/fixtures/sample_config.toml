@@ -4,7 +4,7 @@
 schema_version = 4
 
 [common.vars]
-user_name  = "Tom"
+user_name  = "Alice"
 work_email = "test@example.com"
 
 # ─── Agents ─────────────────────────────────────────────────────────────
@@ -134,7 +134,7 @@ servers      = ["github"]
 
 [profiles.tw]
 extends      = ["minimal"]
-description  = "Tom's default loadout"
+description  = "Default loadout"
 skills       = ["tw-review"]
 subagents    = ["code-reviewer.md"]
 prompts      = ["adr.md"]

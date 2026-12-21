@@ -758,7 +758,7 @@ def test_profile_unknown_key_is_rejected_with_suggestion(tmp_path):
 schema_version = 3
 
 [profiles.wiz]
-pluings = ["aaa-security-remediation"]
+pluings = ["acme-security"]
 """
     with pytest.raises(ConfigError) as excinfo:
         _write_config(tmp_path, body)

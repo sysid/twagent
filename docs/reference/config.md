@@ -141,8 +141,8 @@ twagent reads exactly five manifest keys: `description`, `skills`, `agents`,
 `prompts`, `mcpServers`. Every other key in `plugin.json` — `instructions`
 included — is ignored silently, with no warning.
 
-**Reference a plugin** atomically from a profile (`plugins = ["bmw-common"]`)
-or ad-hoc (`twagent apply --select bmw-common`). The bundle expands into its
+**Reference a plugin** atomically from a profile (`plugins = ["acme-common"]`)
+or ad-hoc (`twagent apply --select acme-common`). The bundle expands into its
 member artifacts before deploy, so every agent that supports a kind receives
 the matching pieces.
 
@@ -152,12 +152,12 @@ kind, the load fails with a message naming both contributors. Resolve it by
 removing the conflicting artifact or not co-installing two plugins that fight.
 
 ```toml
-[plugins.bmw-common]
-source = "~/dev/bmw/cdlos/ai/plugins/bmw-common"
+[plugins.acme-common]
+source = "~/dev/acme/ai/plugins/acme-common"
 
-[profiles.bmw]
+[profiles.work]
 extends = ["minimal"]
-plugins = ["bmw-common"]   # all its skills + agents, fanned out to every agent
+plugins = ["acme-common"]   # all its skills + agents, fanned out to every agent
 ```
 
 ## A worked example
@@ -166,8 +166,8 @@ plugins = ["bmw-common"]   # all its skills + agents, fanned out to every agent
 schema_version = 4
 
 [common.vars]
-user_name  = "Tom"
-work_email = "tom@example.com"
+user_name  = "Alice"
+work_email = "you@example.com"
 
 # ─── Agents ─────────────────────────────────────────────────────────────
 [agents.claude-code]
@@ -264,7 +264,7 @@ servers      = ["github"]
 
 [profiles.tw]
 extends      = ["minimal"]
-description  = "Tom's default loadout"
+description  = "Default loadout"
 subagents    = ["code-reviewer"]
 servers      = ["atlassian"]
 ```

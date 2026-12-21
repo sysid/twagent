@@ -125,8 +125,8 @@ Register it in the config:
 
 ```toml
 [common.vars]
-user_name  = "Tom"
-work_email = "tom@example.com"
+user_name  = "Alice"
+work_email = "you@example.com"
 
 [instructions.AGENT-md]
 source      = "~/.config/twagent/templates/AGENT.md.j2"
@@ -161,7 +161,7 @@ starting the agent. Defaults such as `${GITHUB_TOKEN:-XXX}` are rejected.
 
 ```toml
 [profiles.tw]
-description  = "Tom's default loadout"
+description  = "Default loadout"
 instructions = ["AGENT-md"]
 skills       = ["bkmr-memory"]
 servers      = ["github"]
@@ -189,8 +189,8 @@ twagent diff              # should show no drift
 
 ## Checkpoint ✓
 
-- [ ] `~/.claude/CLAUDE.md` exists and starts with `# Claude instructions for Tom`
-- [ ] `~/.copilot/copilot-instructions.md` exists and starts with `# Copilot instructions for Tom`
+- [ ] `~/.claude/CLAUDE.md` exists and starts with `# Claude instructions for Alice`
+- [ ] `~/.copilot/copilot-instructions.md` exists and starts with `# Copilot instructions for Alice`
 - [ ] `~/.claude/skills/bkmr-memory` is a symlink to your source dir
 - [ ] `~/.copilot/skills/bkmr-memory` is a symlink to the same source
 - [ ] `~/.claude.json` and `~/.copilot/mcp-config.json` both reference the github server

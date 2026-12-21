@@ -38,7 +38,7 @@ def real_world_config(tmp_path, monkeypatch):
 schema_version = 3
 
 [common.vars]
-user_name = "Tom"
+user_name = "Alice"
 
 [agents.claude-code]
 capabilities = ["instructions", "skills", "mcp"]
@@ -457,7 +457,7 @@ def test_here_dedup_keeps_project_only_skill(real_world_config, tmp_path, monkey
 
 
 def test_select_servers_only_skips_instructions(real_world_config):
-    """Tom's exact bug: `apply --global --select github -a claude-code` should
+    """Reported bug: `apply --global --select github -a claude-code` should
     NOT render CLAUDE.md, only write the MCP file."""
     cfg = real_world_config["config"]
     claude_root = real_world_config["claude_root"]
@@ -473,7 +473,7 @@ def test_select_servers_only_skips_instructions(real_world_config):
 def test_here_warns_when_agent_has_no_project_path_for_needed_cap(
     real_world_config, tmp_path, monkeypatch
 ):
-    """Tom's scenario: `apply -s AGENT-md -a copilot-cli` where copilot-cli has
+    """Reported scenario: `apply -s AGENT-md -a copilot-cli` where copilot-cli has
     the `instructions` capability but no paths.project.instructions. Used to
     silently exit 0 with no output; must now warn explicitly."""
     cfg = real_world_config["config"]
@@ -567,7 +567,7 @@ def codex_config(tmp_path, monkeypatch):
     # Pre-seed the harness state codex writes for itself. An apply must not
     # disturb any of it.
     (codex_root / "config.toml").write_text(
-        "# hand-written by Tom\n"
+        "# hand-written by Alice\n"
         '[projects."/some/repo"]\n'
         'trust_level = "trusted"\n'
         "\n"
@@ -585,7 +585,7 @@ def codex_config(tmp_path, monkeypatch):
 schema_version = 3
 
 [common.vars]
-user_name = "Tom"
+user_name = "Alice"
 
 [agents.codex]
 capabilities = ["instructions", "skills", "mcp"]
@@ -635,7 +635,7 @@ def test_apply_preserves_codex_harness_state(codex_config):
     assert result.exit_code == 0, result.output
 
     text = (codex_root / "config.toml").read_text()
-    assert "# hand-written by Tom" in text
+    assert "# hand-written by Alice" in text
     parsed = tomllib.loads(text)
     assert parsed["projects"]["/some/repo"]["trust_level"] == "trusted"
     assert parsed["tui"]["model_availability_nux"]["gpt-5.6-sol"] == 1

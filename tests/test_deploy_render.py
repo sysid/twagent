@@ -9,8 +9,8 @@ class TestTwoLayerVars:
     def test_common_vars_used(self, tmp_path):
         tpl = tmp_path / "t.j2"
         tpl.write_text("Hello {{ user_name }}")
-        result = render_template(tpl, {"user_name": "Tom"}, {})
-        assert result == "Hello Tom\n"
+        result = render_template(tpl, {"user_name": "Alice"}, {})
+        assert result == "Hello Alice\n"
 
     def test_agent_vars_used(self, tmp_path):
         tpl = tmp_path / "t.j2"
@@ -27,8 +27,8 @@ class TestTwoLayerVars:
     def test_agent_and_common_combined(self, tmp_path):
         tpl = tmp_path / "t.j2"
         tpl.write_text("{{ user_name }} / {{ agent_name }}")
-        result = render_template(tpl, {"user_name": "Tom"}, {"agent_name": "Claude"})
-        assert result == "Tom / Claude\n"
+        result = render_template(tpl, {"user_name": "Alice"}, {"agent_name": "Claude"})
+        assert result == "Alice / Claude\n"
 
 
 class TestStrictUndefined:

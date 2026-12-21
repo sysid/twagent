@@ -36,7 +36,7 @@ LINKED_KINDS: tuple[str, ...] = ("skills", "subagents", "prompts")
 # WHY: ~/.claude.json is Claude Code's own state file (projects, history, auth,
 # editor state) that merely also holds MCP config. It is huge and serves none of
 # `info`'s purpose of showing twagent-deployed artifacts, so it is NEVER shown —
-# not even under --global. (Tom, 2026-06-20.)
+# not even under --global. (Decided 2026-06-20.)
 _EXCLUDED_PATHS: frozenset[Path] = frozenset({Path.home() / ".claude.json"})
 
 

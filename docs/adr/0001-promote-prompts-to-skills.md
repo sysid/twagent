@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-09-18
-- Deciders: Tom, Claude
+- Deciders: maintainer
 
 ## Context
 
@@ -71,7 +71,7 @@ Authoring rule:
 
 **Ugly**
 - The `prompts` capability **cannot be removed** from `[agents.claude-code]` and
-  `[agents.copilot-cli]`. The `aaa-security-remediation` plugin injects
+  `[agents.copilot-cli]`. The `acme-security` plugin injects
   `security-explain.prompt.md` and `security-fix.prompt.md` via its manifest;
   dropping the capability would silently stop deploying them. The kind stays
   supported in code and config — it is simply not something we author into.
