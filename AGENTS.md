@@ -5,7 +5,7 @@ Python CLI that materialises one canonical TOML (`~/.config/twagent/config.toml`
 - Single test: `uv run pytest tests/test_foo.py::test_bar` (bare `pytest` will miss deps; always go through `uv run`).
 - Full test suite: `make test` — excludes `integration` and `experimentation` markers; coverage gate is `fail_under = 85` (CI fails silently below this).
 - Lint pipeline: `make lint` (ruff) **and** `make ty` (Astral's `ty` typechecker — NOT mypy). Both also run in pre-commit; install with `make pre-commit-install`.
-- Version bump: ONLY via `make bump-{patch,minor,major}`. The version is mirrored across `VERSION`, `pyproject.toml`, and `src/twagent/__init__.py` — never edit by hand.
+- Version bump: ONLY via `make bump-{patch,minor,major}`. The version is mirrored across `VERSION`, `pyproject.toml`, and `src/twagent/__init__.py` — never edit by hand. The target opens the release PR; after the merge, `make release` tags its merge commit and `release.yml` publishes to PyPI (see README, "Releasing"). NEVER tag or upload by hand: that skips the green-build check.
 
 ## Architectural Invariants
 - `--select` is **exhaustive**: only the artifact *kinds* derivable from the selection are deployed. Selecting a servers-only profile rewrites MCP files and nothing else. NEVER assume `apply --select X` is a superset of an earlier deploy.

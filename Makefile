@@ -6,11 +6,9 @@ app_root := $(CURDIR)
 pkg_src = $(app_root)/src/twagent
 tests_src = $(app_root)/tests
 
-# Ordered deliberately: the gate runs BEFORE build, so a failure costs seconds
-# and nothing reaches PyPI. A publish is not revocable -- a bad version can only
-# be yanked, never replaced.
+# Ordered deliberately: the gate runs BEFORE build, so a failure costs seconds.
 .PHONY: all
-all: clean lint ty test build publish  ## Test, build and publish to PyPI
+all: clean lint ty test build  ## test and build (GitHub Actions publishes, see `release`)
 
 ################################################################################
 # Testing \
@@ -60,43 +58,59 @@ uninstall:  ## uv uninstall
 build: clean format  ## format and build
 	uv build
 
-# Depends on `build` so a standalone `make publish` can never upload a stale
-# dist/ -- `build` cleans first, so what is uploaded is always what was just built.
-.PHONY: publish
-publish: build  ## build and publish to PyPI
-	uv run twine upload --verbose dist/*
-
 .PHONY: bump-major
-bump-major: check-github-token  ## bump-major, tag and push
-	bump-my-version bump --commit --tag major
-	git push && git push --tags
-	@$(MAKE) create-release
+bump-major:  ## open a release PR for the next major version
+	@$(MAKE) release-pr PART=major
 
 .PHONY: bump-minor
-bump-minor: check-github-token  ## bump-minor, tag and push
-	bump-my-version bump --commit --tag minor
-	git push && git push --tags
-	@$(MAKE) create-release
+bump-minor:  ## open a release PR for the next minor version
+	@$(MAKE) release-pr PART=minor
 
 .PHONY: bump-patch
-bump-patch: check-github-token  ## bump-patch, tag and push
-	bump-my-version bump --commit --tag patch
-	git push && git push --tags
-	@$(MAKE) create-release
+bump-patch:  ## open a release PR for the next patch version
+	@$(MAKE) release-pr PART=patch
 
-.PHONY: create-release
-create-release: check-github-token  ## create a release on GitHub via the gh cli
-	@command -v gh >/dev/null || { echo "gh CLI not installed"; exit 1; }
-	@echo "Creating GitHub release for v$(VERSION)"
-	gh release create "v$(VERSION)" --generate-notes --latest
+.PHONY: release-pr
+# The PR description is the release notes GitHub would generate now, to show what is about to ship.
+# --fill alone leaves it empty, because the bump commit has no body.
+release-pr:
+	@test -n "$(PART)" || { echo "use make bump-major, bump-minor or bump-patch"; exit 1; }
+	@git diff --quiet HEAD || { echo "commit or stash your changes first"; exit 1; }
+	git switch main && git pull --ff-only
+	git switch -c "release/v$$(uv run bump-my-version show --increment $(PART) new_version)"
+	uv run bump-my-version bump --commit --no-tag $(PART)
+	git push -u origin HEAD
+	notes="$$(gh api "repos/{owner}/{repo}/releases/generate-notes" \
+		-f tag_name="v$$(cat VERSION)" -f target_commitish=main --jq .body)" && \
+	gh pr create --base main --fill --body "$$notes"
 
-.PHONY: check-github-token
-check-github-token:
-	@if [ -z "$$GITHUB_TOKEN" ]; then \
-		echo "GITHUB_TOKEN is not set. Please export your GitHub token before running this command."; \
-		exit 1; \
-	fi
-	@echo "GITHUB_TOKEN is set"
+.PHONY: release
+# Tag the merge commit of the release PR, not HEAD: another PR may have been merged after the
+# bump, and its changes belong in the next release.
+# Tag only after a green build: the tag publishes, release.yml runs no tests, and PyPI does not
+# accept the same file twice.
+release:  ## after the merge: tag the release PR's merge commit, GH Actions publishes
+	git switch main && git pull --ff-only
+	@v="v$$(cat VERSION)"; \
+	sha="$$(gh pr view "release/$$v" --json mergeCommit --jq '.mergeCommit.oid // empty')"; \
+	test -n "$$sha" || { echo "release/$$v is not merged"; exit 1; }; \
+	conclusion="$$(gh run list --workflow build.yml --commit "$$sha" --event push --limit 1 \
+		--json conclusion --jq '.[].conclusion')"; \
+	test "$$conclusion" = success || { \
+		echo "build on $$sha is not green: $${conclusion:-pending}"; exit 1; }; \
+	gh release create "$$v" --target "$$sha" --generate-notes
+
+# Disabled: a manual upload skips the green build check in `make release`. Kept as a fallback in
+# case Trusted Publishing is not available.
+# .PHONY: publish
+# publish:  ## (fallback) manual PyPI upload via twine
+# 	uvx twine upload --verbose dist/*
+
+.PHONY: pypi-version
+pypi-version:  ## show the latest release on PyPI next to the local version
+	@json="$$(curl -fsS --max-time 15 https://pypi.org/pypi/twagent/json)" && \
+	printf '%s' "$$json" | jq -r '"PyPI:  \(.info.version)  (uploaded \(.urls[0].upload_time_iso_8601))"' && \
+	echo "local: $(VERSION)"
 
 ################################################################################
 # Clean \
