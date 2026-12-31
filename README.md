@@ -155,6 +155,61 @@ twagent apply --global             # deploy
 | [Reference: Commands](docs/reference/commands.md) | Every command, every flag. |
 | [Reference: Configuration](docs/reference/config.md) | Full TOML schema with worked examples. |
 | [FAQ](docs/faq.md) | Common questions and gotchas. |
+| [Keeping MCP configuration current](#keeping-mcp-configuration-current) | An agent release changed its MCP syntax. |
+
+## Keeping MCP configuration current
+
+Agents change their MCP syntax between releases, and one wrong key can make an agent skip a server
+or reject its whole config file. Never patch the generated MCP entries: `twagent apply` overwrites
+them.
+
+| What | Where | Role |
+|---|---|---|
+| Agent syntax | `~/dev/s/private/vimwiki/ai/agents/mcp.md`, "Client configuration" | **Source of truth**: tested syntax per agent, and the versions it was tested with (`verified-against`). Private maintainer notes, not part of this repository. |
+| Translators | [`src/twagent/mcp.py`](src/twagent/mcp.py) | Implement that syntax, one `mcp_format` per agent. |
+| Your servers | `~/.config/twagent/config.toml` | Agent-neutral. An agent's syntax change does not belong here. |
+
+```
+new agent release ─► 1. update mcp.md ─► syntax changed? ─ no ─► done
+                                               │ yes
+                                               ▼
+                     4. install, apply ◄─ 3. docs ◄─ 2. test, then translator
+```
+
+**When:** after upgrading Claude Code, Copilot CLI or Codex, or when an agent skips a server or
+refuses its config. Compare the installed versions with `verified-against` in `mcp.md`:
+
+```sh
+claude --version; copilot --version; codex --version
+```
+
+1. **Update the source of truth.** Give an agent the prompt in `mcp.md`, section "Keep this file
+   current (agent prompt)". It reads the changelogs, tests the syntax against scratch configs,
+   updates the file and names the affected translators. It does not change twagent.
+2. **Update the translator, test first.** Write a failing test in `tests/test_mcp.py`, then change
+   `src/twagent/mcp.py`:
+
+   | Change | Edit |
+   |---|---|
+   | Top-level key, transport name, header nesting | the agent's entry in `FORMAT_REGISTRY` |
+   | Keys renamed, added or dropped for one agent | `_build_claude_code_server` or `_build_codex_server`; a new `builder` for any other agent |
+   | Same change for every JSON agent (Claude Code included) | `_build_server_dict` |
+
+3. **Update the docs.** Correct the translation tables in the
+   [configuration reference](docs/reference/config.md#server--serversname).
+4. **Install, deploy, verify.**
+
+   ```sh
+   make test && make lint && make ty
+   make install                  # once per clone: editable, later changes apply directly
+   twagent apply --global -n     # preview the generated config
+   twagent apply --global
+   twagent diff                  # no output: everything is in sync
+   claude mcp list; copilot mcp list; codex mcp list   # is every expected server there?
+   ```
+
+`mcp.md` does not cover the `vscode` and `opencode` formats. Check those against the agent's own
+documentation.
 
 ## Develop
 

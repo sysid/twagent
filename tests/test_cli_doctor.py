@@ -1,5 +1,6 @@
 """US3: doctor verb at the CLI boundary."""
 
+import pytest
 from typer.testing import CliRunner
 
 from twagent.cli import app
@@ -53,5 +54,6 @@ skills = ["ghost"]
 """
     cfg = tmp_path / "config.toml"
     cfg.write_text(config_text)
-    result = runner.invoke(app, ["--config", str(cfg), "doctor"])
+    with pytest.warns(UserWarning, match="skills.ghost: source does not exist"):
+        result = runner.invoke(app, ["--config", str(cfg), "doctor"])
     assert result.exit_code == 1
