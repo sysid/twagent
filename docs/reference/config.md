@@ -76,7 +76,7 @@ and so are never affected.
 | `args` | list of strings | no | Args to `command`. |
 | `env` | dict | no | Env vars. Verified formats resolve `${VAR}` at agent runtime; `${VAR:-default}` is rejected. |
 | `url` | string | http/sse only | Endpoint URL. |
-| `tools` | list of strings | no | Whitelist (e.g. `["*"]`). |
+| `tools` | list of strings | no | Tool allow-list. Unset or containing `"*"` means all tools, `[]` means none. Translated per agent, see [below](#how-tools-is-translated). |
 | `headers` | dict | http/sse only | Headers. Verified formats resolve `${VAR}` at agent runtime; use a nested table. |
 
 Per-agent quirks (e.g. copilot-cli rewriting stdio → local in the compiled
@@ -96,6 +96,32 @@ infers transport from the fields present:
 | `tools = ["*"]` | *omitted* — codex's `enabled_tools` is a literal tool-name allow-list with no wildcard syntax, so `["*"]` would mean a tool named `*`. Omitting is how codex spells "all tools". |
 | `tools` (any other list) | `enabled_tools` — a real allow-list is translated as written; dropping it would silently widen the server to all tools. |
 | `type = "sse"` | *server skipped, with a warning* — codex has no sse transport |
+
+#### How `tools` is translated
+
+Write `tools` in its generic form. Each `mcp_format` gets what that agent accepts:
+
+| Canonical | `claude-code` | `copilot-cli` | `codex` |
+|---|---|---|---|
+| unset | *omitted* | *omitted* | *omitted* |
+| contains `"*"` | *omitted* | `tools` as written | *omitted* |
+| names only | *omitted*, **with a warning** | `tools` as written | `enabled_tools` |
+| `[]` | *server skipped*, **with a warning** | `tools = []` | `enabled_tools = []` |
+
+Claude Code has no per-server allow-list, and it skips http/sse servers whose
+`tools` is a list of strings. A server with a names-only list is therefore
+deployed with **all** its tools.
+To restrict it, deny the unwanted tools in `permissions.deny` of Claude's
+`settings.json` (`mcp__<server>__<tool>`, wildcards allowed). If
+`twsrt` generates that file, the rules belong in the twsrt ruleset: it overwrites
+`permissions.deny`, so rules added by hand are lost.
+
+Any other value, such as a plain string, is rejected at load. The one exception
+is a plugin's MCP config, where `tools` may hold Claude's permission-policy
+objects (`{"name": ..., "permission_policy": ...}`). They are passed to
+`claude-code` unchanged; every other format omits them with a warning. Claude
+Code does not document this key for config files, so do not rely on it as a
+restriction.
 
 ### Profile — `[profiles.<name>]`
 

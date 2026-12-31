@@ -166,3 +166,43 @@ def test_diff_unparseable_current_reports_drift(literal_header_world, tmp_path):
     # clean exit (SystemExit), not a crash bubbling up as e.g. JSONDecodeError
     assert isinstance(result.exception, SystemExit)
     assert "unparseable" in result.output
+
+
+def test_diff_reports_uncompilable_server_and_continues_with_other_agents(tmp_path):
+    """codex rejects an http server with `args`; that must not hide the diff of
+    the agents after it."""
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"""\
+schema_version = 3
+[agents.codex]
+capabilities = ["mcp"]
+mcp_format = "codex"
+global_profile = "p"
+[agents.codex.paths.global]
+mcp = ["{tmp_path}/codex.toml"]
+[agents.codex.paths.project]
+mcp = [".m"]
+[agents.codex.vars]
+[agents.copilot]
+capabilities = ["mcp"]
+mcp_format = "copilot-cli"
+global_profile = "p"
+[agents.copilot.paths.global]
+mcp = ["{tmp_path}/copilot.json"]
+[agents.copilot.paths.project]
+mcp = [".m"]
+[agents.copilot.vars]
+[servers.bad]
+type = "http"
+url = "https://example.com/mcp"
+args = ["--x"]
+[profiles.p]
+servers = ["bad"]
+""")
+
+    result = runner.invoke(app, ["--config", str(cfg), "diff"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "! codex/mcp: servers.bad.args:" in result.output
+    assert "copilot/mcp" in result.output

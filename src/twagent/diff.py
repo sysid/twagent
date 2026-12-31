@@ -151,7 +151,13 @@ def _parse_current(text: str, serializer: str) -> dict:
 def _diff_mcp(ctx: DiffContext, targets: list[Path]) -> None:
     config, agent, expanded, report = ctx.config, ctx.agent, ctx.expanded, ctx.report
     server_names = expanded.servers
-    intended_dict = compile_mcp_for_agent(config, agent, server_names)
+    try:
+        intended_dict = compile_mcp_for_agent(config, agent, server_names)
+    except ValueError as exc:
+        # Same config error apply reports; the other agents still get their diff.
+        report.in_sync = False
+        report.lines.append(f"! {agent.id}/mcp: {exc}")
+        return
     # twagent owns ONLY this subtree; targets like ~/.claude.json and
     # ~/.codex/config.toml also hold harness state that must never register as
     # drift (mirrors write_config).
