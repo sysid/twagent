@@ -16,6 +16,7 @@ Single module owns three deploy modes — kept together until tests want a split
 from __future__ import annotations
 
 import logging
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -599,15 +600,20 @@ def _deploy_file_artifacts(
 def _deploy_mcp(ctx: DeployContext, targets: list[Path]) -> None:
     config, agent, expanded, result = ctx.config, ctx.agent, ctx.expanded, ctx.result
     server_names = expanded.servers
-    try:
-        compiled = compile_mcp_for_agent(
-            config,
-            agent,
-            server_names,
-        )
-    except Exception as exc:
-        result.errors.append(f"{agent.id}/mcp: {exc}")
-        return
+    # Record the warnings so they are counted and shown like all other ones.
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            compiled = compile_mcp_for_agent(
+                config,
+                agent,
+                server_names,
+            )
+        except Exception as exc:
+            result.errors.append(f"{agent.id}/mcp: {exc}")
+            return
+        finally:
+            result.warnings.extend(f"{agent.id}/mcp: {w.message}" for w in caught)
     assert agent.mcp_format is not None  # compile_mcp_for_agent raised otherwise
     serializer = get_format(agent.mcp_format).serializer
     for target in targets:

@@ -9,7 +9,8 @@ Ported from twmcp/compiler.py. Differences:
 
 import json
 import logging
-import sys
+import re
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -39,11 +40,11 @@ class FormatProfile:
     headers nest — so those stay declarative axes shared by one builder.
 
     `builder` exists for formats that are not a point in that space at all
-    (codex names different keys and omits `type` entirely); their quirks live
-    in a dedicated function rather than as per-format flags the other formats
-    would have to step over. `serializer` stays declarative because it is
-    consumed by different code paths than shape: write_config, diff, and the
-    apply --dry-run preview.
+    (codex names different keys and omits `type` entirely; claude-code has no
+    tool allow-list); their quirks live in a dedicated function rather than as
+    per-format flags the other formats would have to step over. `serializer`
+    stays declarative because it is consumed by different code paths than shape:
+    write_config, diff, and the apply --dry-run preview.
     """
 
     name: str
@@ -80,6 +81,51 @@ def _build_server_dict(server: "Server", profile: FormatProfile) -> dict:
     return result
 
 
+def _build_claude_code_server(server: "Server", profile: FormatProfile) -> dict | None:
+    """Build the Claude Code shape: the shared one without the `tools` allow-list.
+
+    Returns None to skip.
+
+    Claude Code has no per-server allow-list. It validates `tools` on http/sse
+    servers as a list of per-tool permission-policy OBJECTS and skips the whole
+    server when it finds strings. The object form cannot stand in for an
+    allow-list either: tools it does not name stay exposed.
+
+    Dropping a real restriction widens the server, hence the warning. Only
+    permissions.deny in settings.json can narrow it, and twsrt overwrites that
+    list, so a rule added by hand would not survive. The rules cannot be
+    generated here: they must name the tools NOT on the list.
+
+    An empty list needs no filter: skipping the server exposes nothing.
+    Policy objects from a plugin are already in Claude's format and pass through.
+    """
+    if server.tools == []:
+        warnings.warn(
+            f"Skipping server '{server.name}' (tools = [] exposes no "
+            f"tools, and mcp_format '{profile.name}' has no tool allow-list)",
+            UserWarning,
+            stacklevel=2,
+        )
+        return None
+    result = _build_server_dict(server, profile)
+    result.pop("tools", None)
+    if server.tool_policies is not None:
+        result["tools"] = [dict(policy) for policy in server.tool_policies]
+    if server.tools is not None and "*" not in server.tools:
+        rule_name = re.sub(r"[^A-Za-z0-9_-]", "_", server.name)
+        warnings.warn(
+            f"Server '{server.name}': mcp_format '{profile.name}' has no "
+            "tool allow-list; 'tools' is not applied and all of its tools are "
+            "exposed. Claude Code restricts tools only through permissions.deny "
+            f"in settings.json: add mcp__{rule_name}__<tool> deny rules for the "
+            "unwanted tools to the twsrt ruleset, because twsrt overwrites "
+            "permissions.deny.",
+            UserWarning,
+            stacklevel=2,
+        )
+    return result
+
+
 def _codex_enabled_tools(tools: list[str] | None) -> list[str] | None:
     """Map canonical `tools` onto codex's `enabled_tools`. None means omit.
 
@@ -99,16 +145,17 @@ def _codex_enabled_tools(tools: list[str] | None) -> list[str] | None:
     return list(tools)
 
 
-def _build_codex_server(server: "Server", _profile: FormatProfile) -> dict | None:
+def _build_codex_server(server: "Server", profile: FormatProfile) -> dict | None:
     """Build the codex shape for a single server. Returns None to skip.
 
     Codex diverges from every JSON format, which is why it has
     its own builder rather than four more flags on FormatProfile. Each is
-    pinned to codex's own McpServerConfig/McpServerTransportConfig
-    (codex-rs/config/src/mcp_types.rs):
-      - no `type` key: McpServerTransportConfig is `#[serde(untagged)]`, so
-        transport is INFERRED from command vs url — and `deny_unknown_fields`
-        means an emitted `type` would be a hard parse error, not noise.
+    pinned to codex's own RawMcpServerConfig/McpServerConfig
+    (codex-rs/config/src/mcp_types.rs, checked at 0.180.0):
+      - no `type` key: transport is INFERRED from command vs url. The parser
+        ignores an emitted `type`, but codex's JSON schema forbids it.
+      - a field of the other transport is a hard error that stops codex from
+        loading its WHOLE config file, so those are rejected here.
       - static `headers` → `http_headers`; runtime references use
         `env_http_headers` or `bearer_token_env_var`
       - same-name stdio `${VAR}` values → `env_vars`; literals stay in `env`
@@ -119,6 +166,12 @@ def _build_codex_server(server: "Server", _profile: FormatProfile) -> dict | Non
         must be dropped rather than translated.
     """
     if server.type == "sse":
+        warnings.warn(
+            f"Skipping server '{server.name}' "
+            f"(type '{server.type}' not supported by mcp_format '{profile.name}')",
+            UserWarning,
+            stacklevel=2,
+        )
         return None
     if server.type == "stdio" and server.headers:
         raise ValueError(
@@ -129,6 +182,17 @@ def _build_codex_server(server: "Server", _profile: FormatProfile) -> dict | Non
         raise ValueError(
             f"servers.{server.name}.env: mcp_format 'codex' supports env and "
             "env_vars only for stdio servers"
+        )
+    if server.type == "http" and (server.command or server.args):
+        field_name = "command" if server.command else "args"
+        raise ValueError(
+            f"servers.{server.name}.{field_name}: mcp_format 'codex' supports "
+            "command and args only for stdio servers"
+        )
+    if server.type == "stdio" and server.url:
+        raise ValueError(
+            f"servers.{server.name}.url: mcp_format 'codex' supports url only for "
+            "HTTP servers"
         )
 
     result: dict = {}
@@ -196,6 +260,7 @@ FORMAT_REGISTRY: dict[str, FormatProfile] = {
         top_level_key="mcpServers",
         type_mapping={},
         header_style="flat",
+        builder=_build_claude_code_server,
     ),
     "copilot-cli": FormatProfile(
         name="copilot-cli",
@@ -266,13 +331,16 @@ def transform_for_format(servers: dict[str, "Server"], profile: FormatProfile) -
                         f"not verified for mcp_format '{profile.name}'"
                     )
         server_dict = build(server, profile)
-        if server_dict is None:
-            print(
-                f"Warning: Skipping server '{name}' "
-                f"(type '{server.type}' not supported by mcp_format '{profile.name}')",
-                file=sys.stderr,
-            )
+        if server_dict is None:  # the builder has warned with the reason
             continue
+        if server.tool_policies is not None and profile.name != "claude-code":
+            warnings.warn(
+                f"Server '{name}': its tool permission policies are "
+                f"specific to Claude Code and not applied by mcp_format "
+                f"'{profile.name}'",
+                UserWarning,
+                stacklevel=2,
+            )
         out[name] = server_dict
     return {profile.top_level_key: out}
 

@@ -18,7 +18,7 @@ import difflib
 import logging
 import tomllib
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Final, Literal, overload
 
@@ -102,6 +102,9 @@ class Server:
     tools: list[str] | None = None
     env: dict[str, str] | None = None
     headers: dict[str, str] | None = None
+    #: Claude's own per-tool permission objects from a plugin's MCP config.
+    #: Not an allow-list, so kept apart from the canonical `tools`.
+    tool_policies: list[dict] | None = None
 
 
 @dataclass(frozen=True)
@@ -361,7 +364,15 @@ def _require_source(where: str, blob: dict) -> Path:
     return Path(blob["source"]).expanduser()
 
 
+def _is_list_of(value: object, item_type: type) -> bool:
+    return isinstance(value, list) and all(isinstance(v, item_type) for v in value)
+
+
 def _build_server(name: str, blob: dict) -> Server:
+    if "tools" in blob and not _is_list_of(blob["tools"], str):
+        raise ConfigError(
+            f"servers.{name}.tools: must be a list of strings, got {blob['tools']!r}"
+        )
     server = Server(
         name=name,
         type=blob.get("type", "stdio"),
@@ -389,6 +400,19 @@ def _build_server(name: str, blob: dict) -> Server:
                     "supported; set the value in the agent launch environment"
                 )
     return server
+
+
+def _build_plugin_server(name: str, blob: dict) -> Server:
+    """Build a server from a plugin's Claude-format MCP config.
+
+    There `tools` may also hold Claude's permission-policy objects, which the
+    canonical TOML does not accept.
+    """
+    tools = blob.get("tools")
+    if not tools or not _is_list_of(tools, dict):
+        return _build_server(name, blob)
+    server = _build_server(name, {k: v for k, v in blob.items() if k != "tools"})
+    return replace(server, tool_policies=tools)
 
 
 def _build_servers(raw: dict) -> dict[str, Server]:
@@ -559,7 +583,7 @@ def _inject_servers(
     names: list[str] = []
     for name, blob in pieces.items():
         _guard_collision("servers", name, origin, plugin_name)
-        registry[name] = _build_server(name, blob)
+        registry[name] = _build_plugin_server(name, blob)
         origin[("servers", name)] = f"plugin {plugin_name!r}"
         names.append(name)
     return names

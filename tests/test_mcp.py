@@ -124,10 +124,143 @@ class TestTransformForFormat:
         result = transform_for_format(simple_servers, get_format("claude-code"))
         atlassian = result["mcpServers"]["atlassian"]
         assert atlassian["url"] == "https://example.com/mcp/"
-        assert atlassian["tools"] == ["*"]
         # http server should not have command/args
         assert "command" not in atlassian
         assert "args" not in atlassian
+
+    @pytest.mark.parametrize("server_type", ["stdio", "http", "sse"])
+    @pytest.mark.parametrize("tools", [["*"], ["*", "read_file"]])
+    def test_claude_code_omits_wildcard_tools_silently(
+        self, server_type, tools, recwarn
+    ):
+        # Claude Code skips http/sse servers whose `tools` is a list of strings.
+        # Omitting the key means "all tools", so nothing is lost and no warning
+        # is due.
+        servers = {
+            "open": Server(
+                name="open",
+                type=server_type,
+                command="npx" if server_type == "stdio" else None,
+                url=None if server_type == "stdio" else "https://example.com/mcp",
+                tools=tools,
+            )
+        }
+        result = transform_for_format(servers, get_format("claude-code"))
+        assert "tools" not in result["mcpServers"]["open"]
+        assert list(recwarn) == []
+
+    def test_claude_code_warns_that_tool_restriction_is_lost(self, recwarn):
+        # Claude Code has no per-server allow-list; only permissions.deny in
+        # settings.json, which twsrt generates, can restrict tools.
+        servers = {
+            "restricted": Server(
+                name="restricted",
+                type="http",
+                url="https://example.com/mcp",
+                tools=["read_file"],
+            )
+        }
+        result = transform_for_format(servers, get_format("claude-code"))
+        assert result["mcpServers"]["restricted"] == {
+            "type": "http",
+            "url": "https://example.com/mcp",
+        }
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "'restricted'" in warned
+        assert "all of its tools are exposed" in warned
+        assert "mcp__restricted__<tool>" in warned
+        assert "permissions.deny" in warned
+        assert "settings.json" in warned
+        assert "twsrt" in warned
+
+    @pytest.mark.parametrize("server_type", ["stdio", "http", "sse"])
+    def test_claude_code_skips_server_that_exposes_no_tools(self, server_type, recwarn):
+        # `tools = []` means "expose nothing". Claude Code cannot filter tools,
+        # but leaving the server out has exactly that effect.
+        servers = {
+            "closed": Server(
+                name="closed",
+                type=server_type,
+                command="npx" if server_type == "stdio" else None,
+                url=None if server_type == "stdio" else "https://example.com/mcp",
+                tools=[],
+            ),
+            "open": Server(name="open", type="stdio", command="npx"),
+        }
+        result = transform_for_format(servers, get_format("claude-code"))
+        assert list(result["mcpServers"]) == ["open"]
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "Skipping server 'closed'" in warned
+        assert "tools = []" in warned
+
+    def test_claude_code_keeps_tool_policies_unchanged(self, recwarn):
+        policies = [{"name": "write", "permission_policy": "always_ask"}]
+        servers = {
+            "guarded": Server(
+                name="guarded",
+                type="http",
+                url="https://example.com/mcp",
+                tool_policies=policies,
+            )
+        }
+        result = transform_for_format(servers, get_format("claude-code"))
+        assert result["mcpServers"]["guarded"]["tools"] == policies
+        assert list(recwarn) == []
+
+    @pytest.mark.parametrize(
+        ("mcp_format", "top_level_key"),
+        [
+            ("copilot-cli", "mcpServers"),
+            ("vscode", "servers"),
+            ("opencode", "mcpServers"),
+            ("codex", "mcp_servers"),
+        ],
+    )
+    def test_other_formats_drop_claude_tool_policies_with_warning(
+        self, mcp_format, top_level_key, recwarn
+    ):
+        # The objects are Claude's own format; codex would refuse its whole
+        # config file over them.
+        servers = {
+            "guarded": Server(
+                name="guarded",
+                type="http",
+                url="https://example.com/mcp",
+                tool_policies=[{"name": "write", "permission_policy": "always_ask"}],
+            )
+        }
+        result = transform_for_format(servers, get_format(mcp_format))
+        deployed = result[top_level_key]["guarded"]
+        assert deployed["url"] == "https://example.com/mcp"
+        assert "tools" not in deployed
+        assert "enabled_tools" not in deployed
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "'guarded'" in warned
+        assert "permission policies" in warned
+
+    def test_claude_code_warning_uses_the_name_permission_rules_match(self, recwarn):
+        # Claude Code replaces characters such as "." and " " with "_" when it
+        # builds tool names; a rule with the raw server name matches nothing.
+        servers = {
+            "my.server v2": Server(
+                name="my.server v2", type="stdio", command="npx", tools=["read_file"]
+            )
+        }
+        transform_for_format(servers, get_format("claude-code"))
+        assert "mcp__my_server_v2__<tool>" in str(recwarn.pop(UserWarning).message)
+
+    @pytest.mark.parametrize("tools", [["*"], ["*", "read_file"], ["read_file"], []])
+    def test_copilot_cli_keeps_tools_as_written(self, tools, recwarn):
+        # Copilot's own `tools` has the canonical semantics, wildcard and empty
+        # list included.
+        servers = {
+            "any": Server(
+                name="any", type="http", url="https://example.com/mcp", tools=tools
+            )
+        }
+        result = transform_for_format(servers, get_format("copilot-cli"))
+        assert result["mcpServers"]["any"]["tools"] == tools
+        assert list(recwarn) == []
 
     def test_empty_env_not_included(self):
         servers = {"minimal": Server(name="minimal", type="stdio", command="test-cmd")}
@@ -339,6 +472,26 @@ class TestCodexFormat:
                 command="server",
                 headers={"X-Token": "${TOKEN}"},
             ),
+            # Codex rejects its WHOLE config file over any of these, so they
+            # must never be written.
+            Server(
+                name="http-with-command",
+                type="http",
+                url="https://example.com/mcp",
+                command="server",
+            ),
+            Server(
+                name="http-with-args",
+                type="http",
+                url="https://example.com/mcp",
+                args=["--flag"],
+            ),
+            Server(
+                name="stdio-with-url",
+                type="stdio",
+                command="server",
+                url="https://example.com/mcp",
+            ),
         ],
     )
     def test_codex_rejects_fields_for_the_wrong_transport(self, server):
@@ -401,7 +554,7 @@ class TestCodexFormat:
         result = transform_for_format(simple_servers, get_format("codex"))
         assert "atlassian" in result["mcp_servers"]
 
-    def test_codex_skips_sse_with_warning(self, capsys):
+    def test_codex_skips_sse_with_warning(self, recwarn):
         # Codex speaks stdio and streamable-http only — there is no sse
         # transport, so an sse server must be dropped, loudly.
         servers = {
@@ -413,9 +566,9 @@ class TestCodexFormat:
         }
         result = transform_for_format(servers, get_format("codex"))
         assert result["mcp_servers"] == {}
-        stderr = capsys.readouterr().err
-        assert "los-mcp-local" in stderr
-        assert "codex" in stderr
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "los-mcp-local" in warned
+        assert "codex" in warned
 
 
 class TestSerialize:

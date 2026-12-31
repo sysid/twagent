@@ -286,6 +286,43 @@ type = "websocket"
         _write_config(tmp_path, body)
 
 
+@pytest.mark.parametrize(
+    "tools",
+    [
+        '"read_*"',
+        '"read"',
+        "[1]",
+        '["read", 1]',
+        "true",
+        '[{ name = "write", permission_policy = "always_ask" }]',
+    ],
+)
+def test_server_tools_must_be_a_list_of_strings(tmp_path, tools):
+    # A bare string used to be split into characters; "read_*" then contained
+    # "*" and silently exposed every tool.
+    body = f"""\
+schema_version = 3
+[servers.x]
+type = "stdio"
+command = "npx"
+tools = {tools}
+"""
+    with pytest.raises(ConfigError, match=r"servers\.x\.tools: .*list of strings"):
+        _write_config(tmp_path, body)
+
+
+@pytest.mark.parametrize("tools", [[], ["*"], ["read_file", "write_file"]])
+def test_server_tools_list_of_strings_accepted(tmp_path, tools):
+    body = f"""\
+schema_version = 3
+[servers.x]
+type = "stdio"
+command = "npx"
+tools = {tools}
+"""
+    assert _write_config(tmp_path, body).servers["x"].tools == tools
+
+
 def test_sse_server_requires_url(tmp_path):
     body = (
         MINIMAL_OK

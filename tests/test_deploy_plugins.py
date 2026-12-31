@@ -3,11 +3,14 @@ deploy machinery (Task 8). No production deploy code changes — if these pass,
 the "zero deploy changes" design claim holds.
 """
 
+import json
 import textwrap
 import warnings
 from pathlib import Path
 
-from twagent.config import load
+import pytest
+
+from twagent.config import ConfigError, load
 from twagent.deploy import apply_here
 
 FIXTURE_PLUGINS = Path(__file__).parent / "fixtures" / "plugins"
@@ -220,3 +223,73 @@ def test_optional_skips_are_counted_per_artifact_not_per_agent(tmp_path):
     result = apply_here(config, cwd, select=["p"])
 
     assert result.skipped_optional == ["workonly"]
+
+
+def _load_with_plugin_server_tools(tmp_path: Path, tools: object):
+    """A claude-code config whose only server comes from a plugin's .mcp.json."""
+    plugin = tmp_path / "guard"
+    plugin.mkdir()
+    (plugin / "plugin.json").write_text('{"name": "guard"}')
+    (plugin / ".mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "remote": {
+                        "type": "http",
+                        "url": "https://example.com/mcp",
+                        "tools": tools,
+                    }
+                }
+            }
+        )
+    )
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(
+        textwrap.dedent(
+            f"""\
+            schema_version = 3
+
+            [agents.claude-code]
+            capabilities = ["mcp"]
+            mcp_format = "claude-code"
+
+            [agents.claude-code.paths.global]
+            mcp = ["{tmp_path}/claude.json"]
+
+            [agents.claude-code.paths.project]
+            mcp = [".mcp.json"]
+
+            [plugins.guard]
+            source = "{plugin}"
+
+            [profiles.p]
+            plugins = ["guard"]
+            """
+        )
+    )
+    return load(cfg)
+
+
+def test_plugin_tool_policies_reach_claude_code_unchanged(tmp_path):
+    policies = [{"name": "write", "permission_policy": "always_ask"}]
+    config = _load_with_plugin_server_tools(tmp_path, policies)
+    project = tmp_path / "project"
+    project.mkdir()
+
+    result = apply_here(config, select=["p"], cwd=project)
+
+    assert result.errors == []
+    deployed = json.loads((project / ".mcp.json").read_text())
+    assert deployed["mcpServers"]["remote"]["tools"] == policies
+
+
+def test_plugin_tool_names_stay_an_allow_list(tmp_path):
+    config = _load_with_plugin_server_tools(tmp_path, ["read_file"])
+    assert config.servers["remote"].tools == ["read_file"]
+    assert config.servers["remote"].tool_policies is None
+
+
+@pytest.mark.parametrize("tools", ["read_*", ["read", {"name": "write"}], [1]])
+def test_plugin_server_with_malformed_tools_is_rejected(tmp_path, tools):
+    with pytest.raises(ConfigError, match=r"servers\.remote\.tools"):
+        _load_with_plugin_server_tools(tmp_path, tools)
