@@ -131,7 +131,7 @@ class TestTransformForFormat:
     @pytest.mark.parametrize("server_type", ["stdio", "http", "sse"])
     @pytest.mark.parametrize("tools", [["*"], ["*", "read_file"]])
     def test_claude_code_omits_wildcard_tools_silently(
-        self, server_type, tools, capsys
+        self, server_type, tools, recwarn
     ):
         # Claude Code skips http/sse servers whose `tools` is a list of strings.
         # Omitting the key means "all tools", so nothing is lost and no warning
@@ -147,9 +147,9 @@ class TestTransformForFormat:
         }
         result = transform_for_format(servers, get_format("claude-code"))
         assert "tools" not in result["mcpServers"]["open"]
-        assert capsys.readouterr().err == ""
+        assert list(recwarn) == []
 
-    def test_claude_code_warns_that_tool_restriction_is_lost(self, capsys):
+    def test_claude_code_warns_that_tool_restriction_is_lost(self, recwarn):
         # Claude Code has no per-server allow-list; only permissions.deny in
         # settings.json, which twsrt generates, can restrict tools.
         servers = {
@@ -165,16 +165,16 @@ class TestTransformForFormat:
             "type": "http",
             "url": "https://example.com/mcp",
         }
-        stderr = capsys.readouterr().err
-        assert "'restricted'" in stderr
-        assert "all of its tools are exposed" in stderr
-        assert "mcp__restricted__<tool>" in stderr
-        assert "permissions.deny" in stderr
-        assert "settings.json" in stderr
-        assert "twsrt" in stderr
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "'restricted'" in warned
+        assert "all of its tools are exposed" in warned
+        assert "mcp__restricted__<tool>" in warned
+        assert "permissions.deny" in warned
+        assert "settings.json" in warned
+        assert "twsrt" in warned
 
     @pytest.mark.parametrize("server_type", ["stdio", "http", "sse"])
-    def test_claude_code_skips_server_that_exposes_no_tools(self, server_type, capsys):
+    def test_claude_code_skips_server_that_exposes_no_tools(self, server_type, recwarn):
         # `tools = []` means "expose nothing". Claude Code cannot filter tools,
         # but leaving the server out has exactly that effect.
         servers = {
@@ -189,11 +189,11 @@ class TestTransformForFormat:
         }
         result = transform_for_format(servers, get_format("claude-code"))
         assert list(result["mcpServers"]) == ["open"]
-        stderr = capsys.readouterr().err
-        assert "Skipping server 'closed'" in stderr
-        assert "tools = []" in stderr
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "Skipping server 'closed'" in warned
+        assert "tools = []" in warned
 
-    def test_claude_code_keeps_tool_policies_unchanged(self, capsys):
+    def test_claude_code_keeps_tool_policies_unchanged(self, recwarn):
         policies = [{"name": "write", "permission_policy": "always_ask"}]
         servers = {
             "guarded": Server(
@@ -205,7 +205,7 @@ class TestTransformForFormat:
         }
         result = transform_for_format(servers, get_format("claude-code"))
         assert result["mcpServers"]["guarded"]["tools"] == policies
-        assert capsys.readouterr().err == ""
+        assert list(recwarn) == []
 
     @pytest.mark.parametrize(
         ("mcp_format", "top_level_key"),
@@ -217,7 +217,7 @@ class TestTransformForFormat:
         ],
     )
     def test_other_formats_drop_claude_tool_policies_with_warning(
-        self, mcp_format, top_level_key, capsys
+        self, mcp_format, top_level_key, recwarn
     ):
         # The objects are Claude's own format; codex would refuse its whole
         # config file over them.
@@ -234,11 +234,11 @@ class TestTransformForFormat:
         assert deployed["url"] == "https://example.com/mcp"
         assert "tools" not in deployed
         assert "enabled_tools" not in deployed
-        stderr = capsys.readouterr().err
-        assert "'guarded'" in stderr
-        assert "permission policies" in stderr
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "'guarded'" in warned
+        assert "permission policies" in warned
 
-    def test_claude_code_warning_uses_the_name_permission_rules_match(self, capsys):
+    def test_claude_code_warning_uses_the_name_permission_rules_match(self, recwarn):
         # Claude Code replaces characters such as "." and " " with "_" when it
         # builds tool names; a rule with the raw server name matches nothing.
         servers = {
@@ -247,10 +247,10 @@ class TestTransformForFormat:
             )
         }
         transform_for_format(servers, get_format("claude-code"))
-        assert "mcp__my_server_v2__<tool>" in capsys.readouterr().err
+        assert "mcp__my_server_v2__<tool>" in str(recwarn.pop(UserWarning).message)
 
     @pytest.mark.parametrize("tools", [["*"], ["*", "read_file"], ["read_file"], []])
-    def test_copilot_cli_keeps_tools_as_written(self, tools, capsys):
+    def test_copilot_cli_keeps_tools_as_written(self, tools, recwarn):
         # Copilot's own `tools` has the canonical semantics, wildcard and empty
         # list included.
         servers = {
@@ -260,7 +260,7 @@ class TestTransformForFormat:
         }
         result = transform_for_format(servers, get_format("copilot-cli"))
         assert result["mcpServers"]["any"]["tools"] == tools
-        assert capsys.readouterr().err == ""
+        assert list(recwarn) == []
 
     def test_empty_env_not_included(self):
         servers = {"minimal": Server(name="minimal", type="stdio", command="test-cmd")}
@@ -554,7 +554,7 @@ class TestCodexFormat:
         result = transform_for_format(simple_servers, get_format("codex"))
         assert "atlassian" in result["mcp_servers"]
 
-    def test_codex_skips_sse_with_warning(self, capsys):
+    def test_codex_skips_sse_with_warning(self, recwarn):
         # Codex speaks stdio and streamable-http only — there is no sse
         # transport, so an sse server must be dropped, loudly.
         servers = {
@@ -566,9 +566,9 @@ class TestCodexFormat:
         }
         result = transform_for_format(servers, get_format("codex"))
         assert result["mcp_servers"] == {}
-        stderr = capsys.readouterr().err
-        assert "los-mcp-local" in stderr
-        assert "codex" in stderr
+        warned = "\n".join(str(w.message) for w in recwarn)
+        assert "los-mcp-local" in warned
+        assert "codex" in warned
 
 
 class TestSerialize:

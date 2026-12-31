@@ -10,7 +10,7 @@ Ported from twmcp/compiler.py. Differences:
 import json
 import logging
 import re
-import sys
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -100,10 +100,11 @@ def _build_claude_code_server(server: "Server", profile: FormatProfile) -> dict 
     Policy objects from a plugin are already in Claude's format and pass through.
     """
     if server.tools == []:
-        print(
-            f"Warning: Skipping server '{server.name}' (tools = [] exposes no "
+        warnings.warn(
+            f"Skipping server '{server.name}' (tools = [] exposes no "
             f"tools, and mcp_format '{profile.name}' has no tool allow-list)",
-            file=sys.stderr,
+            UserWarning,
+            stacklevel=2,
         )
         return None
     result = _build_server_dict(server, profile)
@@ -112,14 +113,15 @@ def _build_claude_code_server(server: "Server", profile: FormatProfile) -> dict 
         result["tools"] = [dict(policy) for policy in server.tool_policies]
     if server.tools is not None and "*" not in server.tools:
         rule_name = re.sub(r"[^A-Za-z0-9_-]", "_", server.name)
-        print(
-            f"Warning: Server '{server.name}': mcp_format '{profile.name}' has no "
+        warnings.warn(
+            f"Server '{server.name}': mcp_format '{profile.name}' has no "
             "tool allow-list; 'tools' is not applied and all of its tools are "
             "exposed. Claude Code restricts tools only through permissions.deny "
             f"in settings.json: add mcp__{rule_name}__<tool> deny rules for the "
             "unwanted tools to the twsrt ruleset, because twsrt overwrites "
             "permissions.deny.",
-            file=sys.stderr,
+            UserWarning,
+            stacklevel=2,
         )
     return result
 
@@ -164,10 +166,11 @@ def _build_codex_server(server: "Server", profile: FormatProfile) -> dict | None
         must be dropped rather than translated.
     """
     if server.type == "sse":
-        print(
-            f"Warning: Skipping server '{server.name}' "
+        warnings.warn(
+            f"Skipping server '{server.name}' "
             f"(type '{server.type}' not supported by mcp_format '{profile.name}')",
-            file=sys.stderr,
+            UserWarning,
+            stacklevel=2,
         )
         return None
     if server.type == "stdio" and server.headers:
@@ -328,14 +331,15 @@ def transform_for_format(servers: dict[str, "Server"], profile: FormatProfile) -
                         f"not verified for mcp_format '{profile.name}'"
                     )
         server_dict = build(server, profile)
-        if server_dict is None:  # the builder has printed the reason
+        if server_dict is None:  # the builder has warned with the reason
             continue
         if server.tool_policies is not None and profile.name != "claude-code":
-            print(
-                f"Warning: Server '{name}': its tool permission policies are "
+            warnings.warn(
+                f"Server '{name}': its tool permission policies are "
                 f"specific to Claude Code and not applied by mcp_format "
                 f"'{profile.name}'",
-                file=sys.stderr,
+                UserWarning,
+                stacklevel=2,
             )
         out[name] = server_dict
     return {profile.top_level_key: out}

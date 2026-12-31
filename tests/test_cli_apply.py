@@ -1,7 +1,10 @@
 """Tests for `twagent apply` — global + here modes, polymorphic --select."""
 
 import json
+import re
 import stat
+import subprocess
+import sys
 import tomllib
 
 import pytest
@@ -674,7 +677,8 @@ def test_apply_then_diff_in_sync_for_codex(codex_config):
     assert (
         runner.invoke(app, ["--config", str(cfg), "apply", "--global"]).exit_code == 0
     )
-    result = runner.invoke(app, ["--config", str(cfg), "diff"])
+    with pytest.warns(UserWarning, match="Skipping server 'los-mcp-local'"):
+        result = runner.invoke(app, ["--config", str(cfg), "diff"])
     assert result.exit_code == 0, result.output
 
 
@@ -689,7 +693,8 @@ def test_diff_reports_unparseable_codex_toml(codex_config):
         runner.invoke(app, ["--config", str(cfg), "apply", "--global"]).exit_code == 0
     )
     (codex_root / "config.toml").write_text("[not toml")
-    result = runner.invoke(app, ["--config", str(cfg), "diff"])
+    with pytest.warns(UserWarning, match="Skipping server 'los-mcp-local'"):
+        result = runner.invoke(app, ["--config", str(cfg), "diff"])
     assert result.exit_code == 1
     assert "unparseable TOML" in result.output
 
@@ -705,6 +710,60 @@ def test_diff_detects_codex_drift(codex_config):
     target.write_text(
         target.read_text().replace('command = "npx"', 'command = "hacked"')
     )
-    result = runner.invoke(app, ["--config", str(cfg), "diff"])
+    with pytest.warns(UserWarning, match="Skipping server 'los-mcp-local'"):
+        result = runner.invoke(app, ["--config", str(cfg), "diff"])
     assert result.exit_code == 1
     assert "hacked" in result.output
+
+
+def test_every_warning_is_labelled_yellow_and_mcp_warnings_are_counted(tmp_path):
+    """Config-load and MCP warnings look like the deploy warnings, and an MCP
+    warning is part of the summary count.
+
+    Runs the real CLI: inside pytest, warnings are recorded and never printed."""
+    cfg = tmp_path / "config.toml"
+    cfg.write_text(f"""\
+schema_version = 3
+[agents.c]
+capabilities = ["mcp"]
+mcp_format = "claude-code"
+global_profile = "p"
+[agents.c.paths.global]
+mcp = ["{tmp_path}/claude.json"]
+[agents.c.paths.project]
+mcp = [".mcp.json"]
+[agents.c.vars]
+[skills.ghost]
+source = "/nonexistent/twagent/ghost"
+[servers.restricted]
+type = "http"
+url = "https://example.com/mcp"
+tools = ["read_file"]
+[profiles.p]
+servers = ["restricted"]
+""")
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "from twagent.cli import app; app()",
+            "--config",
+            str(cfg),
+            "apply",
+            "--global",
+        ],
+        env={"FORCE_COLOR": "1", "TERM": "xterm", "COLUMNS": "400"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0
+    yellow_label = "\x1b[33mWarning:\x1b[0m"
+    warning_lines = [ln for ln in result.stderr.splitlines() if "Warning" in ln]
+    assert len(warning_lines) == 2
+    assert all(line.startswith(yellow_label) for line in warning_lines)
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.stderr)
+    assert "Warning: skills.ghost: source does not exist" in plain
+    assert "Warning: c/mcp: Server 'restricted'" in plain
+    assert "1 warning(s)" in plain

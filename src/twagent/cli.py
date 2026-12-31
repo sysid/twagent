@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import subprocess
+import warnings
 from pathlib import Path
 
 import typer
@@ -147,7 +148,29 @@ def _main(
         ],
         force=True,
     )
+    # The documented hook; ty rejects assigning any other function to it.
+    warnings.formatwarning = _format_warning  # ty: ignore[invalid-assignment]
     logger.debug("cli init: config=%s verbose=%s", config, verbose)
+
+
+def _print_warning(message: str) -> None:
+    err_console.print(f"[yellow]Warning:[/yellow] {escape(message)}")
+
+
+def _format_warning(
+    message: Warning | str,
+    category: type[Warning],
+    filename: str,
+    lineno: int,
+    line: str | None = None,
+) -> str:
+    """Render `warnings.warn` output like every other twagent warning.
+
+    Hooks formatwarning, not showwarning: recorded warnings stay recordable.
+    """
+    with err_console.capture() as capture:
+        _print_warning(str(message))
+    return capture.get()
 
 
 def _load_config():
@@ -364,7 +387,7 @@ def apply(
 
     if result.warnings:
         for w in result.warnings:
-            err_console.print(f"[yellow]Warning:[/yellow] {escape(w)}")
+            _print_warning(w)
 
     if not dry_run and result.written:
         err_console.print("[green]Wrote:[/green]")
